@@ -168,3 +168,10 @@ overnight outage does not bury the journal.
 
 Omarchy 4.x (Quickshell-based shell), Node.js, and a Roon Core on the same
 network.
+
+Not affiliated with or endorsed by Roon Labs. "Roon" is their trademark; this
+is an independent extension built on their public API.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
