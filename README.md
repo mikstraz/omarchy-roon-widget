@@ -7,7 +7,11 @@ It is two pieces: a small Node bridge that speaks the Roon extension API and
 exposes it as a localhost HTTP API, and a Quickshell `Panel.qml` that renders it.
 
 <p align="center">
-  <img src="docs/screenshot.png" alt="The Roon panel open in the Omarchy bar: zone selector, now playing with album art and seek bar, transport controls, and the library browser." width="420">
+  <img src="docs/screenshot.png" alt="The Roon panel: zone selector, now playing with album art and seek bar, transport controls, and the top-level Explore menu." width="380">
+  <img src="docs/screenshot-browse.png" alt="Browsing the Albums list inside the panel, each row with its cover art." width="380">
+</p>
+<p align="center">
+  <em>Now playing and the Explore menu &nbsp;&middot;&nbsp; browsing the library, with cover art</em>
 </p>
 
 ## Why a bridge daemon
