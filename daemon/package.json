@@ -1,0 +1,14 @@
+{
+  "name": "omarchy-roon-daemon",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bridges the Roon Core API to a localhost HTTP API for the Omarchy bar widget",
+  "main": "roon-daemon.js",
+  "dependencies": {
+    "node-roon-api": "github:roonlabs/node-roon-api",
+    "node-roon-api-browse": "github:roonlabs/node-roon-api-browse",
+    "node-roon-api-image": "github:roonlabs/node-roon-api-image",
+    "node-roon-api-status": "github:roonlabs/node-roon-api-status",
+    "node-roon-api-transport": "github:roonlabs/node-roon-api-transport"
+  }
+}

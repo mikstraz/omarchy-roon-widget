@@ -1,0 +1,7 @@
+# Roon pairing token — machine-specific, never commit
+daemon/config.json
+# Cached address of the local Roon Core
+daemon/last-core.json
+node_modules/
+*.bak
+*.bak.*

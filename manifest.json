@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "xpresso.roon",
+  "name": "Roon",
+  "version": "1.0.0",
+  "author": "xpresso",
+  "description": "Roon now-playing, transport controls, and library browsing",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Roon",
+    "description": "Roon now-playing, transport controls, and library browsing",
+    "category": "Media",
+    "allowMultiple": false
+  }
+}

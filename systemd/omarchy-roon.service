@@ -1,0 +1,20 @@
+[Unit]
+Description=Roon Core bridge for the Omarchy bar widget
+# Deliberately no After=network-online.target: that target does not exist in
+# the systemd user manager, and NetworkManager-wait-online is masked on
+# Omarchy, so ordering against it silently does nothing. The daemon retries on
+# its own timer until both the network and the Roon Core are reachable.
+After=basic.target
+
+[Service]
+# Optional. Leave unset to rely purely on SOOD discovery; set it to skip
+# discovery on the first attempt when you know the Core's address.
+#Environment=ROON_HOST=192.168.1.10
+Environment=ROON_PORT=9330
+ExecStart=%h/.local/share/mise/shims/node %h/.config/omarchy/plugins/xpresso.roon/daemon/roon-daemon.js
+WorkingDirectory=%h/.config/omarchy/plugins/xpresso.roon/daemon
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
