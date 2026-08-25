@@ -6,6 +6,10 @@ playing, transport controls, and full library browsing, in the Omarchy shell.
 It is two pieces: a small Node bridge that speaks the Roon extension API and
 exposes it as a localhost HTTP API, and a Quickshell `Panel.qml` that renders it.
 
+<p align="center">
+  <img src="docs/screenshot.png" alt="The Roon panel open in the Omarchy bar: zone selector, now playing with album art and seek bar, transport controls, and the library browser." width="420">
+</p>
+
 ## Why a bridge daemon
 
 The Roon API is a WebSocket protocol with a pairing handshake and a subscription
