@@ -14,8 +14,11 @@ mkdir -p "$DEST/daemon"
 cp "$SRC/manifest.json" "$SRC/Panel.qml" "$DEST/"
 cp "$SRC/daemon/roon-daemon.js" "$SRC/daemon/package.json" "$SRC/daemon/package-lock.json" "$DEST/daemon/"
 
+# npm ci honours the pinned commit SHAs in package-lock.json; --ignore-scripts
+# because none of these dependencies define install hooks and we do not want to
+# start running them silently if that ever changes.
 echo "==> Installing daemon dependencies"
-(cd "$DEST/daemon" && npm install --omit=dev --no-audit --no-fund)
+(cd "$DEST/daemon" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
 
 echo "==> Installing systemd user unit to $UNIT"
 mkdir -p "$(dirname "$UNIT")"

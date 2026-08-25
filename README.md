@@ -81,6 +81,46 @@ panel tells you something useful:
 The Core's name is cached, so it can still be named in the message after a
 reboot when the Core itself is off.
 
+## Security
+
+The bridge holds a credential to your Roon Core and can enumerate your entire
+library, so it is treated as sensitive rather than as a toy local endpoint.
+
+**Loopback binding is not the whole story.** The listener is bound to
+`127.0.0.1`, which keeps other machines out, but it is not by itself a boundary
+against a web browser: any page you visit can issue requests to `127.0.0.1`, and
+a DNS-rebinding attack — attacker-controlled hostname, very short TTL, second
+answer of `127.0.0.1` — makes those requests *same-origin*, so the page can read
+the replies too. That would expose the library listing and hand over transport
+control. Requests are therefore accepted only when:
+
+- the `Host` header is one of `127.0.0.1:9377`, `localhost:9377`, `[::1]:9377`
+  (a rebound request carries the attacker's hostname, so it is rejected — this
+  is the load-bearing check);
+- no `Origin` header is present, and `Sec-Fetch-Site` is absent, `none`, or
+  `same-origin` (browsers attach these to page-initiated requests; the widget's
+  `curl` calls never do);
+- the peer address is loopback.
+
+Anything else gets `403`. There is no CORS header, so nothing is readable
+cross-origin either.
+
+**Credentials on disk.** `daemon/config.json` holds the Roon pairing token. The
+daemon sets `umask(0077)` at startup so everything it writes is owner-only, and
+`config.json` / `last-core.json` are gitignored. If you are adapting this, do
+not commit them.
+
+**Dependencies.** The five `node-roon-api-*` packages are pinned to exact commit
+SHAs in `package-lock.json`, fetched over HTTPS. `install.sh` uses
+`npm ci --ignore-scripts`; none of the dependencies define install hooks, and
+this keeps it that way if that ever changes.
+
+**Shell safety.** The widget shells out only once, to persist the selected zone,
+and passes the zone name as a positional argument (`bash -c '…' -- "$1"`) rather
+than interpolating it into the script. All HTTP calls are argv arrays with
+`encodeURIComponent` on user-controlled values, so there is no shell to inject
+into.
+
 ## HTTP API
 
 All `GET`, JSON unless noted. Bound to `127.0.0.1:9377`.

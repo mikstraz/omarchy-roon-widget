@@ -17,6 +17,10 @@
 
 "use strict";
 
+// config.json holds the Roon pairing token, so nothing this daemon writes
+// should be group- or world-readable.
+process.umask(0o077);
+
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -542,7 +546,46 @@ function handleImage(q, res) {
   );
 }
 
+// Binding to loopback keeps other machines out, but it is not by itself a
+// boundary against the browser: any page the user visits can issue requests to
+// 127.0.0.1, and a DNS-rebinding attack (attacker hostname, short TTL, second
+// answer of 127.0.0.1) makes those requests same-origin, so the page can read
+// the replies too -- the whole library listing and transport control. Two cheap
+// header checks close that off:
+//
+//   Host       a rebound request still carries the attacker's hostname, never
+//              127.0.0.1, so an allowlist rejects it. This is the load-bearing
+//              check.
+//   Origin /   browsers attach these to page-initiated requests; the widget's
+//   Sec-Fetch  curl calls never carry them.
+const ALLOWED_HOSTS = new Set([
+  HOST + ":" + PORT,
+  "localhost:" + PORT,
+  "[::1]:" + PORT,
+]);
+
+function isTrustedRequest(req) {
+  const h = req.headers || {};
+
+  // Defence in depth: the listener is already loopback-only.
+  const peer = req.socket && req.socket.remoteAddress;
+  if (peer && !/^(127\.|::1$|::ffff:127\.)/.test(peer)) return false;
+
+  if (!ALLOWED_HOSTS.has(String(h.host || "").toLowerCase())) return false;
+  if (h.origin) return false;
+
+  const site = h["sec-fetch-site"];
+  if (site && site !== "none" && site !== "same-origin") return false;
+
+  return true;
+}
+
 const server = http.createServer(function (req, res) {
+  if (!isTrustedRequest(req)) {
+    res.writeHead(403, { "Content-Type": "application/json" });
+    return res.end(JSON.stringify({ error: "forbidden" }));
+  }
+
   const u = new URL(req.url, "http://" + HOST + ":" + PORT);
   const q = Object.fromEntries(u.searchParams);
   try {
