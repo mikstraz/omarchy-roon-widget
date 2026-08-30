@@ -324,6 +324,27 @@ function simplifyZone(z) {
     is_pause_allowed: !!z.is_pause_allowed,
     is_play_allowed: !!z.is_play_allowed,
     is_seek_allowed: !!z.is_seek_allowed,
+
+    // Volume lives on outputs; expose the first controllable one so the
+    // widget can show a slider. Null when the zone has no volume control.
+    volume: (function () {
+      const outs = z.outputs || [];
+      for (let i = 0; i < outs.length; i++) {
+        const v = outs[i].volume;
+        if (v && v.type !== "incremental") {
+          return {
+            type: v.type,
+            min: typeof v.min === "number" ? v.min : 0,
+            max: typeof v.max === "number" ? v.max : 100,
+            value: typeof v.value === "number" ? v.value : 0,
+            step: v.step > 0 ? v.step : 1,
+            is_muted: !!v.is_muted,
+          };
+        }
+      }
+      return null;
+    })(),
+
     now_playing: np
       ? {
           line1: lines.line1 || "",
@@ -466,6 +487,37 @@ function handleSeek(q, res) {
   });
 }
 
+// Set volume on the zone's first controllable output. how: "absolute",
+// "relative" (value is a delta), or "mute"/"unmute".
+function handleVolume(q, res) {
+  if (!core) return sendJson(res, 503, { error: "not_paired" });
+  if (!q.zone) return sendJson(res, 400, { error: "bad_request" });
+  const t = core.services.RoonApiTransport;
+  // Find the zone's first output with a (non-incremental) volume control.
+  let output = null;
+  for (const z of zones) {
+    if (z.zone_id !== q.zone) continue;
+    for (const o of z.outputs || []) {
+      if (o.volume && o.volume.type !== "incremental") { output = o; break; }
+    }
+    break;
+  }
+  if (!output) return sendJson(res, 400, { error: "no_volume_control" });
+
+  const done = function (err) {
+    if (err) return sendJson(res, 500, { error: String(err) });
+    sendJson(res, 200, { ok: true });
+  };
+  if (q.how === "mute" || q.how === "unmute") {
+    return t.mute(output, q.how, done);
+  }
+  const val = parseFloat(q.value);
+  if ((q.how === "absolute" || q.how === "relative") && !isNaN(val)) {
+    return t.change_volume(output, q.how, val, done);
+  }
+  sendJson(res, 400, { error: "bad_request" });
+}
+
 function handleBrowse(q, res) {
   if (!core) return sendJson(res, 503, { error: "not_paired" });
 
@@ -596,6 +648,8 @@ const server = http.createServer(function (req, res) {
         return handleControl(q, res);
       case "/seek":
         return handleSeek(q, res);
+      case "/volume":
+        return handleVolume(q, res);
       case "/browse":
         return handleBrowse(q, res);
       case "/image":

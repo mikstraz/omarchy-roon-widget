@@ -47,6 +47,20 @@ Panel {
   property string browseMessage: ""
   property var inputItem: null
 
+  // ---- Volume control state.
+  // While the user drags / just released, hold their chosen value so the
+  // slider does not snap back to the API value before the Roon Core has
+  // processed the command.  volumeTargetActive gates the binding; a numeric
+  // sentinel cannot be used because Roon dB volumes are negative.
+  property real volumeTarget: 0
+  property bool volumeTargetActive: false
+
+  Timer {
+    id: volumeTargetClear
+    interval: 1500
+    onTriggered: root.volumeTargetActive = false
+  }
+
   // Preferred default zone, set via: omarchy bar set xpresso.roon defaultZone <name>
   readonly property string defaultZoneName: String(setting("defaultZone", "")).toLowerCase()
 
@@ -121,6 +135,22 @@ Panel {
     seekProc.running = true
   }
 
+  // Volume control and mute logic
+  function setVolume(v) {
+    if (!zone || !zone.volume) return
+    volumeProc.command = ["curl", "-fsS", "--max-time", "3",
+      apiBase + "/volume?zone=" + encodeURIComponent(zone.zone_id) + "&how=absolute&value=" + v]
+    volumeProc.running = true
+  }
+
+  function toggleMute() {
+    if (!zone || !zone.volume) return
+    var how = zone.volume.is_muted ? "unmute" : "mute"
+    volumeProc.command = ["curl", "-fsS", "--max-time", "3",
+      apiBase + "/volume?zone=" + encodeURIComponent(zone.zone_id) + "&how=" + how]
+    volumeProc.running = true
+  }
+
   // params: { item_key, input, pop_all, pop_levels } — all optional.
   function doBrowse(params) {
     var url = apiBase + "/browse?zone=" + encodeURIComponent(zone ? zone.zone_id : "")
@@ -193,6 +223,12 @@ Panel {
 
   Process {
     id: seekProc
+    onExited: statusRefreshDelay.restart()
+  }
+
+  // Add extra process for the volume control
+  Process {
+    id: volumeProc
     onExited: statusRefreshDelay.restart()
   }
 
@@ -316,23 +352,97 @@ Panel {
         }
 
         // ---- Zone selector.
-        Dropdown {
+        // Adjusted width of zone selector to make room for the volume control
+        Row {
           visible: root.paired && root.zones.length > 0
           width: parent.width
-          showLabel: false
-          fontFamily: root.bar.fontFamily
-          value: root.zone ? root.zone.zone_id : ""
-          options: {
-            var list = []
-            for (var i = 0; i < root.zones.length; i++)
-              list.push({ value: root.zones[i].zone_id, label: root.zones[i].display_name })
-            return list
+          spacing: Style.space(10)
+
+          Dropdown {
+            id: zoneDropdown
+            visible: root.paired && root.zones.length > 0
+            width: parent.width - (root.zone && root.zone.volume ? parent.width / 2 + Style.space(10) : 0)
+            showLabel: false
+            fontFamily: root.bar.fontFamily
+            value: root.zone ? root.zone.zone_id : ""
+            options: {
+              var list = []
+              for (var i = 0; i < root.zones.length; i++)
+                list.push({ value: root.zones[i].zone_id, label: root.zones[i].display_name })
+              return list
+            }
+            onChanged: function(value) {
+              root.selectedZoneId = value
+              for (var i = 0; i < root.zones.length; i++)
+                if (root.zones[i].zone_id === value) root.persistZone(root.zones[i].display_name)
+              root.refreshStatus()
+            }
           }
-          onChanged: function(value) {
-            root.selectedZoneId = value
-            for (var i = 0; i < root.zones.length; i++)
-              if (root.zones[i].zone_id === value) root.persistZone(root.zones[i].display_name)
-            root.refreshStatus()
+
+          // Volume: speaker icon + slider
+          Row {
+            visible: root.zone !== null && root.zone.volume !== null
+            width: parent.width / 2
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Style.space(6)
+
+            Text {
+              anchors.verticalCenter: parent.verticalCenter
+              text: root.zone && root.zone.volume && root.zone.volume.is_muted ? "󰝟" : "󰕾"
+              color: Qt.darker(root.bar.foreground, 1.3)
+              font.family: root.bar.fontFamily
+              font.pixelSize: Style.font.body
+
+              MouseArea {
+                anchors.fill: parent
+                anchors.margins: -Style.space(4)
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.toggleMute()
+              }
+            }
+
+            PanelSlider {
+              id: volumeSlider
+              width: parent.width - Style.space(26)
+              anchors.verticalCenter: parent.verticalCenter
+              bar: root.bar
+              minimum: root.zone && root.zone.volume ? root.zone.volume.min : 0
+              maximum: root.zone && root.zone.volume ? root.zone.volume.max : 100
+              step: root.zone && root.zone.volume ? root.zone.volume.step : 1
+
+              // Show the user's chosen value until the Roon Core confirms it.
+              // volumeTargetActive gates the hold; a numeric sentinel cannot
+              // be used because Roon dB volumes are negative.
+              value: root.volumeTargetActive ? root.volumeTarget : (root.zone && root.zone.volume ? root.zone.volume.value : 0)
+
+              // onMoved fires continuously during drag — mirrors how the
+              // Omarchy audio panel drives its own sliders.  We debounce so
+              // we don't flood the Core with a curl per pixel.
+              onMoved: function(v) {
+                root.volumeTarget = v
+                root.volumeTargetActive = true
+                volumeSendTimer.restart()
+                volumeTargetClear.restart()
+              }
+
+              // onReleased fires once at mouse-up with the final value.
+              // Always send immediately so the command goes even if the user
+              // clicked without dragging.
+              onReleased: function(v) {
+                root.volumeTarget = v
+                root.volumeTargetActive = true
+                root.setVolume(v)
+                volumeSendTimer.stop()
+                volumeTargetClear.restart()
+              }
+            }
+
+            // Debounce timer: needed to stop the volume bar jumping around after selection
+            Timer {
+              id: volumeSendTimer
+              interval: 120
+              onTriggered: root.setVolume(root.volumeTarget)
+            }
           }
         }
 
