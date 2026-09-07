@@ -12,6 +12,11 @@ After=basic.target
 #Environment=ROON_HOST=192.168.1.10
 Environment=ROON_PORT=9330
 ExecStart=%h/.local/share/mise/shims/node %h/.config/omarchy/plugins/xpresso.roon/daemon/roon-daemon.js
+# Creates and owns ~/.local/state/omarchy-roon, exported to the daemon as
+# $STATE_DIRECTORY. The pairing token and cached Core address live there rather
+# than in the plugin directory, which Omarchy's shell watches for changes.
+StateDirectory=omarchy-roon
+StateDirectoryMode=0700
 WorkingDirectory=%h/.config/omarchy/plugins/xpresso.roon/daemon
 Restart=always
 RestartSec=5

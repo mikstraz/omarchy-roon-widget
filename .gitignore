@@ -1,6 +1,7 @@
-# Roon pairing token — machine-specific, never commit
+# Legacy state locations. The daemon now writes both of these to its systemd
+# StateDirectory (~/.local/state/omarchy-roon), but keep them ignored so an
+# upgraded checkout cannot commit a leftover token.
 daemon/config.json
-# Cached address of the local Roon Core
 daemon/last-core.json
 node_modules/
 *.bak

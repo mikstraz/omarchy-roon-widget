@@ -11,14 +11,14 @@
 //   /image?key=K[&w=N&h=N]           album art (binary image response)
 //
 // Pairing: on first run this daemon appears in Roon > Settings > Extensions
-// as "Omarchy Bar" and must be enabled there once. The auth token is stored
-// in config.json next to this file (the systemd unit sets the working dir).
-// The core's last-seen address is cached alongside it in last-core.json.
+// as "Omarchy Bar" and must be enabled there once. The auth token and the
+// core's last-seen address are stored under STATE_DIR (see below), outside
+// the plugin directory.
 
 "use strict";
 
-// config.json holds the Roon pairing token, so nothing this daemon writes
-// should be group- or world-readable.
+// The persisted state holds the Roon pairing token, so nothing this daemon
+// writes should be group- or world-readable.
 process.umask(0o077);
 
 const http = require("http");
@@ -30,6 +30,50 @@ const RoonApiStatus = require("node-roon-api-status");
 const RoonApiTransport = require("node-roon-api-transport");
 const RoonApiBrowse = require("node-roon-api-browse");
 const RoonApiImage = require("node-roon-api-image");
+
+// Mutable state deliberately lives outside the plugin directory. Omarchy's
+// shell watches ~/.config/omarchy/plugins recursively (inotifywait -r) and
+// reloads *every* plugin service on any write there, including its own
+// first-party lock service. When that happens while the session is locked the
+// compositor's ext-session-lock is left stranded and quickshell aborts with
+// "Tried to show lockscreen surfaces without active lock". Writing runtime
+// state into the plugin directory is enough to trigger it, so we do not.
+//
+// systemd supplies STATE_DIRECTORY via StateDirectory= in the unit; the
+// fallback covers running this script by hand.
+const STATE_DIR =
+  process.env.STATE_DIRECTORY ||
+  path.join(
+    process.env.XDG_STATE_HOME || path.join(process.env.HOME, ".local/state"),
+    "omarchy-roon"
+  );
+fs.mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
+
+// The Roon pairing token. node-roon-api's default save_config/load_config
+// write ./config.json relative to the working directory, which the unit points
+// at the plugin directory -- so the RoonApi constructor below overrides the
+// persisted-state hooks rather than relying on those defaults.
+const STATE_FILE = path.join(STATE_DIR, "roonstate.json");
+
+function readState() {
+  try {
+    return JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
+  } catch (e) {
+    return {};
+  }
+}
+
+function writeState(state) {
+  const next = JSON.stringify(state, null, 2) + "\n";
+  // node-roon-api rewrites a byte-identical token on every re-pair, and inotify
+  // does not care that the content matched. Compare before writing.
+  try {
+    if (fs.readFileSync(STATE_FILE, "utf8") === next) return;
+  } catch (e) {
+    // No state file yet; fall through to the write.
+  }
+  fs.writeFileSync(STATE_FILE, next, { mode: 0o600 });
+}
 
 const PORT = 9377;
 const HOST = "127.0.0.1";
@@ -57,6 +101,9 @@ const roon = new RoonApi({
   publisher: "Omarchy user",
   email: "omarchy@localhost",
   log_level: "none",
+
+  get_persisted_state: readState,
+  set_persisted_state: writeState,
 
   core_paired: function (c) {
     core = c;
@@ -129,7 +176,7 @@ svcStatus.set_status("Serving the Omarchy bar widget", false);
 // every retry behind it. So the watchdog drives the whole cycle on a timer and
 // tears down stalled attempts itself rather than waiting to be told.
 
-const CACHE_FILE = path.join(__dirname, "last-core.json");
+const CACHE_FILE = path.join(STATE_DIR, "last-core.json");
 const TICK_INTERVAL = 5000; // how often the watchdog reconsiders
 const ATTEMPT_TIMEOUT = 8000; // abandon a connect that never resolves
 const DISCOVERY_AFTER = 30000; // direct attempts failing this long -> SOOD
