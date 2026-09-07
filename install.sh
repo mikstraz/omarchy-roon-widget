@@ -20,6 +20,39 @@ cp "$SRC/daemon/roon-daemon.js" "$SRC/daemon/package.json" "$SRC/daemon/package-
 echo "==> Installing daemon dependencies"
 (cd "$DEST/daemon" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
 
+# One-time migration for installs that predate the state directory. The token
+# and address cache used to sit in $DEST/daemon/, inside the tree Omarchy's
+# shell watches; a write there while the session is locked crashes the shell.
+# Move them so existing users keep their pairing instead of re-enabling in Roon.
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-roon"
+if [[ -f "$DEST/daemon/config.json" || -f "$DEST/daemon/last-core.json" ]]; then
+  echo "==> Migrating daemon state to $STATE_DIR"
+  mkdir -p "$STATE_DIR"
+  chmod 700 "$STATE_DIR"
+
+  if [[ -f "$DEST/daemon/config.json" && ! -f "$STATE_DIR/roonstate.json" ]]; then
+    # config.json nested the token under .roonstate; the state file is the
+    # persisted-state object itself.
+    node -e '
+      const fs = require("fs");
+      const cfg = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+      fs.writeFileSync(
+        process.argv[2],
+        JSON.stringify(cfg.roonstate || {}, null, 2) + "\n",
+        { mode: 0o600 }
+      );
+    ' "$DEST/daemon/config.json" "$STATE_DIR/roonstate.json"
+    echo "    pairing token -> $STATE_DIR/roonstate.json"
+  fi
+
+  if [[ -f "$DEST/daemon/last-core.json" && ! -f "$STATE_DIR/last-core.json" ]]; then
+    install -m600 "$DEST/daemon/last-core.json" "$STATE_DIR/last-core.json"
+    echo "    address cache -> $STATE_DIR/last-core.json"
+  fi
+
+  rm -f "$DEST/daemon/config.json" "$DEST/daemon/last-core.json"
+fi
+
 echo "==> Installing systemd user unit to $UNIT"
 mkdir -p "$(dirname "$UNIT")"
 sed "s|%h/.local/share/mise/shims/node|$(command -v node)|" \

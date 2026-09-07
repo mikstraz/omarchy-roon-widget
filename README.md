@@ -41,7 +41,8 @@ omarchy bar put xpresso.roon --section right
 The daemon tries, in order:
 
 1. `ROON_HOST` from the systemd unit, if set.
-2. The address that last paired successfully, cached in `daemon/last-core.json`.
+2. The address that last paired successfully, cached in `last-core.json` under
+   the daemon's state directory (see [State on disk](#state-on-disk)).
 3. SOOD multicast discovery (UDP 9003, `239.255.90.90`).
 
 Leaving `ROON_HOST` unset is fine — discovery finds the Core on its own, and
@@ -113,10 +114,11 @@ control. Requests are therefore accepted only when:
 Anything else gets `403`. There is no CORS header, so nothing is readable
 cross-origin either.
 
-**Credentials on disk.** `daemon/config.json` holds the Roon pairing token. The
-daemon sets `umask(0077)` at startup so everything it writes is owner-only, and
-`config.json` / `last-core.json` are gitignored. If you are adapting this, do
-not commit them.
+**Credentials on disk.** `roonstate.json` holds the Roon pairing token. It
+lives in the daemon's state directory, not in the plugin directory — see
+[State on disk](#state-on-disk). The daemon sets `umask(0077)` at startup so
+everything it writes is owner-only, writes the token mode `0600`, and the
+systemd unit owns the directory as `0700`.
 
 **Dependencies.** The five `node-roon-api-*` packages are pinned to exact commit
 SHAs in `package-lock.json`, fetched over HTTPS. `install.sh` uses
@@ -150,8 +152,27 @@ All `GET`, JSON unless noted. Bound to `127.0.0.1:9377`.
 | `systemd/omarchy-roon.service` | User service for the bridge |
 | `manifest.json` | Omarchy plugin manifest |
 
-`daemon/config.json` holds the Roon pairing token and is generated on first
-pairing. It is gitignored and should stay off version control.
+### State on disk
+
+The daemon keeps its two mutable files outside the plugin directory, in the
+state directory systemd hands it via `StateDirectory=`:
+
+| Path | Role |
+|---|---|
+| `~/.local/state/omarchy-roon/roonstate.json` | Roon pairing token, generated on first pairing (`0600`) |
+| `~/.local/state/omarchy-roon/last-core.json` | Cached address of the Core that last paired |
+
+This matters: Omarchy's shell watches `~/.config/omarchy/plugins` recursively
+and reloads *every* plugin service on any write there — including its own
+first-party lock service. A write landing in the plugin directory while the
+session is locked strands the compositor's `ext-session-lock` and aborts
+quickshell with `Tried to show lockscreen surfaces without active lock`
+(basecamp/omarchy#9441, quickshell-mirror/quickshell#1054). Runtime state is
+enough to trigger that, so none of it is written there.
+
+Earlier versions kept the token in `daemon/config.json` and the cache in
+`daemon/last-core.json`. `install.sh` migrates both on upgrade, so pairing
+survives and Roon does not need re-enabling.
 
 ## Troubleshooting
 
