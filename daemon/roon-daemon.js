@@ -34,9 +34,11 @@ const RoonApiImage = require("node-roon-api-image");
 const PORT = 9377;
 const HOST = "127.0.0.1";
 
-// Direct connection to the Roon Core, bypassing SOOD multicast discovery
-// (whose UDP replies the firewall can drop). Roon 2.x serves the core API
-// websocket on port 9330.
+// Direct connection to the Roon Core, tried alongside the cached address.
+// Only worth setting when the Core's address cannot change (a DHCP reservation
+// or a static IP): if it moves, recovery depends on SOOD discovery, whose
+// replies a default-deny firewall drops unless allowed -- see "Firewall" in the
+// README. Roon 2.x serves the core API websocket on port 9330.
 const ROON_HOST = process.env.ROON_HOST || "";
 const ROON_PORT = parseInt(process.env.ROON_PORT, 10) || 9330;
 
@@ -115,10 +117,12 @@ svcStatus.set_status("Serving the Omarchy bar widget", false);
 
 // Connection strategy, in order of preference:
 //   1. ROON_HOST from the environment, when set.
-//   2. The address that last paired (cached in last-core.json), so a changed
-//      DHCP lease heals itself instead of stranding the widget on a dead IP.
+//   2. The address that last paired (cached in last-core.json), so a restart
+//      reconnects at once instead of waiting on discovery.
 //   3. SOOD multicast discovery, once the direct addresses have had their
-//      chance and none of them answered.
+//      chance and none of them answered. This is what follows a Core to a new
+//      DHCP address -- the cache only remembers the old one -- and it only
+//      works if the firewall lets the replies in (see "Firewall" in the README).
 //
 // Two library behaviours shape the loop below. Transport.close() only invokes
 // onclose for a socket that actually opened -- it guards on _isonopencalled --
@@ -366,6 +370,19 @@ function explainDisconnect() {
   switch (diag.code) {
     case "EHOSTUNREACH":
     case "EHOSTDOWN":
+      // Off, or moved: a Core whose DHCP lease changed leaves its old address
+      // just as silent. Discovery would find it at the new one, so once
+      // discovery has also come up empty, say both -- "appears to be off" is
+      // wrong, and unhelpful, when the Core is on and playing music.
+      if (diag.discovering)
+        return {
+          title: "Can\u2019t find " + named,
+          detail:
+            "Nothing answers at " +
+            where +
+            ", and network discovery has not found it anywhere else. If it is powered on, it has probably moved to a new address while a firewall blocks Roon discovery replies (UDP from port 9003).",
+          code: diag.code,
+        };
       return {
         title: named + " appears to be off",
         detail:
@@ -409,7 +426,10 @@ function explainDisconnect() {
         return {
           title: "Looking for a Roon Core",
           detail:
-            "The known address did not answer, so the bridge is searching the network. Nothing found yet.",
+            (where
+              ? "Nothing answered at " + where + ", so the bridge is searching the network."
+              : "The bridge is searching the network for a Roon Core.") +
+            " If nothing turns up, a firewall may be blocking Roon discovery replies (UDP from port 9003).",
           code: "ESEARCHING",
         };
       return {

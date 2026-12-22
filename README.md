@@ -44,10 +44,56 @@ The daemon tries, in order:
 2. The address that last paired successfully, cached in `daemon/last-core.json`.
 3. SOOD multicast discovery (UDP 9003, `239.255.90.90`).
 
-Leaving `ROON_HOST` unset is fine — discovery finds the Core on its own, and
-whatever address pairs gets cached for next time. Setting it just skips a round
-trip on the first attempt. Because the cache is consulted before discovery, a
-Core whose DHCP lease moves is picked up again without any config change.
+Leave `ROON_HOST` unset unless the Core's address cannot change (a DHCP
+reservation or a static IP). Discovery finds the Core, the address that pairs is
+cached so a restart reconnects at once, and if the Core's DHCP lease later
+moves, discovery finds it again at the new address — **provided your firewall
+lets the discovery replies in.** On Omarchy it does not by default; see below.
+
+### Firewall
+
+Omarchy enables ufw with incoming traffic denied, and that silently breaks
+discovery. The bridge sends its SOOD query to a multicast or broadcast address;
+the Core answers with a unicast UDP packet from its port 9003 to the bridge's
+ephemeral port. The reply comes from an address the query was never sent to, so
+connection tracking does not recognise it as a reply, and ufw drops it. The
+Core is up and answering; the bridge never hears it.
+
+Allow the replies from your LAN (substitute your own subnet — `install.sh`
+prints this line with it filled in):
+
+```bash
+sudo ufw allow proto udp from 192.168.1.0/24 port 9003 comment 'Roon SOOD replies'
+```
+
+`port` after `from` is the *source* port, so this admits only packets sent from
+port 9003 on the LAN, to any local port — exactly the shape of a SOOD reply.
+
+Without the rule, the widget still works for as long as `ROON_HOST` or the
+cached address is right, which hides the problem until the Core gets a new DHCP
+lease. Then the known address goes dead, discovery hears nothing, and the
+widget loses a Core that is on and playing music. To confirm that is what is
+happening:
+
+```bash
+journalctl -k | grep 'UFW BLOCK.*SPT=9003'
+```
+
+Don't fix it with `ufw allow from <Core IP>`: that has the same flaw, because it
+stops matching the moment the Core's address changes.
+
+**If this machine also runs RoonBridge** (as a Roon audio output), the Core has
+to reach it on more than SOOD: it connects in to RAAT on dynamic ports. Allow
+the Core entirely, matched by MAC address so a DHCP move does not cut it off.
+ufw has no MAC syntax on its command line, so add a line to
+`/etc/ufw/before.rules`, above the final `COMMIT`, using the Core's MAC (shown by
+`ip neigh` once you have reached it):
+
+```
+-A ufw-before-input -m mac --mac-source aa:bb:cc:dd:ee:ff -j ACCEPT
+```
+
+then `sudo ufw reload`. That also covers the SOOD replies.
 
 ## Connection handling
 
@@ -80,6 +126,7 @@ panel tells you something useful:
 | Condition | Message |
 |---|---|
 | Nothing answers at the address | *"Nucleus One appears to be off"* |
+| …and discovery has not found it elsewhere either | *"Can't find Nucleus One"*, with the firewall hint |
 | Host up, Roon not serving yet | *"Nucleus One is starting up"* |
 | No route to the host | *"No network"* |
 | Accepts nothing, never replies | *"Nucleus One is not responding"* |
@@ -159,7 +206,12 @@ pairing. It is gitignored and should stay off version control.
 systemctl --user status omarchy-roon
 journalctl --user -u omarchy-roon -f
 curl -s http://127.0.0.1:9377/status | jq
+journalctl -k | grep 'UFW BLOCK.*SPT=9003'   # discovery replies being dropped?
 ```
+
+If the panel says the Core is off or can't be found while it is plainly on,
+it has most likely moved to a new address and the firewall is hiding it from
+discovery — see [Firewall](#firewall).
 
 Retry logging is throttled to roughly once a minute while disconnected, so an
 overnight outage does not bury the journal.
@@ -167,7 +219,8 @@ overnight outage does not bury the journal.
 ## Requirements
 
 Omarchy 4.x (Quickshell-based shell), Node.js, and a Roon Core on the same
-network.
+network, with its discovery replies allowed through the firewall (see
+[Firewall](#firewall)).
 
 Not affiliated with or endorsed by Roon Labs. "Roon" is their trademark; this
 is an independent extension built on their public API.
