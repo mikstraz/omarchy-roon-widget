@@ -7,8 +7,11 @@ Description=Roon Core bridge for the Omarchy bar widget
 After=basic.target
 
 [Service]
-# Optional. Leave unset to rely purely on SOOD discovery; set it to skip
-# discovery on the first attempt when you know the Core's address.
+# Optional, and only for a Core whose address cannot change (a DHCP reservation
+# or a static IP). Attempts alternate between it and the cached address, so a
+# stale value just wastes every other attempt while recovery waits on
+# discovery. Leave it unset and let the cached address and SOOD discovery
+# follow the Core; if discovery finds nothing, see "Firewall" in the README.
 #Environment=ROON_HOST=192.168.1.10
 Environment=ROON_PORT=9330
 ExecStart=%h/.local/share/mise/shims/node %h/.config/omarchy/plugins/xpresso.roon/daemon/roon-daemon.js
